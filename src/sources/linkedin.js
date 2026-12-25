@@ -16,7 +16,12 @@ async function list(keyword, { remote = false } = {}) {
       start: String(start),
     });
     if (remote) qs.set('f_WT', '2');
-    const html = await http('https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?' + qs, { retries: 0 });
+    let html;
+    try {
+      html = await http('https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?' + qs, { retries: 0 });
+    } catch (e) {
+      throw Object.assign(e, { partial: jobs }); // giữ lại các trang đã đọc được
+    }
     const $ = cheerio.load(html);
     const cards = $('.base-card, .job-search-card');
     let fresh = 0;
@@ -62,7 +67,9 @@ async function detail(job) {
     const v = clean($(li).find('span').text());
     if (/seniority|cấp bậc/i.test(k)) out.level = v;
   });
-  if (/closed|no longer accepting|không còn nhận/i.test($('body').text())) {
+  // Chỉ tìm ngoài phần mô tả: chữ "closed"/"disclosed" trong mô tả không có nghĩa là tin đã đóng
+  $('.show-more-less-html__markup, .description__text').remove();
+  if ($('[class*="closed-job"]').length || /no longer accepting applications|không còn nhận (hồ sơ|đơn)/i.test($('body').text())) {
     out.gone = true;
     out.reason = 'Tin đã ngừng nhận hồ sơ';
   }

@@ -184,6 +184,14 @@
       (list.length ? ` · trang ${state.page}/${Math.ceil(list.length / state.pageSize)}` : '');
   }
 
+  // "Không đọc được: TopCV, ITviec · Đọc thiếu: LinkedIn"
+  function errSummary(errs) {
+    const names = [...new Set(errs.map((e) => e.split(':')[0]))];
+    const down = names.filter((n) => errs.some((e) => e.startsWith(n + ':') && /tạm bỏ qua|không đọc được job nào/.test(e)));
+    const part = names.filter((n) => !down.includes(n));
+    return [down.length && 'Không đọc được: ' + down.join(', '), part.length && 'Đọc thiếu: ' + part.join(', ')].filter(Boolean).join(' · ') + ' (lần làm mới gần nhất)';
+  }
+
   function renderStatic() {
     const lr = state.lastRefresh;
     $('#refreshInfo').textContent = lr
@@ -192,7 +200,7 @@
     const errs = lr?.errors || [];
     $('#errorsBox').hidden = !errs.length;
     $('#errorsBox').innerHTML = errs.length
-      ? `<details><summary>${errs.length} lỗi khi tải ở lần làm mới trước (job của nguồn lỗi vẫn được giữ)</summary><ul>${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></details>`
+      ? `<details><summary>${esc(errSummary(errs))}</summary><ul>${errs.map((e) => `<li>${esc(e.length > 160 ? e.slice(0, 160) + '…' : e)}</li>`).join('')}</ul></details>`
       : '';
     const counts = {};
     state.jobs.forEach((j) => [j.source, ...(j.alsoOn || []).map((a) => a.source)].forEach((s) => (counts[s] = (counts[s] || 0) + 1)));
@@ -205,6 +213,8 @@
   }
 
   // ---- Popup ----
+  // Phải khớp với detailFile() trong scripts/build-static.js
+  const detailUrl = (id) => 'detail/' + id.replace(/[^\w-]/g, '_') + '.json';
   async function openModal(id) {
     const j = state.jobs.find((x) => x.id === id);
     if (!j) return;
@@ -213,11 +223,16 @@
     document.querySelector(`.job[data-id="${CSS.escape(id)}"]`)?.classList.add('viewed');
     $('#modal').hidden = false;
     document.body.style.overflow = 'hidden';
-    if (CFG.static) return paintModal(j, j.detail || {});
+    if (j.detail) return paintModal(j, j.detail);
     paintModal(j, null);
+    const stillOpen = () => !$('#modal').hidden && $('#modal').dataset.id === id;
     try {
-      const d = await fetch('/api/jobs/' + encodeURIComponent(id) + '/detail').then((r) => r.json());
-      if ($('#modal').hidden || $('#modal').dataset.id !== id) return;
+      const r = await fetch(CFG.static ? detailUrl(id) : '/api/jobs/' + encodeURIComponent(id) + '/detail', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (CFG.static) j.detail = d;
+      if (!stillOpen()) return;
+      if (CFG.static) return paintModal(j, d);
       if (d.gone) {
         paintModal(j, d);
         state.jobs = state.jobs.filter((x) => x.id !== id);
@@ -227,7 +242,7 @@
       Object.assign(j, { deadline: d.deadline || j.deadline, salary: d.salary || j.salary, salaryNote: d.salary ? d.salaryNote : j.salaryNote, experience: d.experience || j.experience, level: d.level || j.level });
       paintModal(j, d);
     } catch (e) {
-      paintModal(j, { error: e.message });
+      if (stillOpen()) paintModal(j, { error: e.message });
     }
   }
 
@@ -364,8 +379,10 @@
   }
 
   async function load() {
-    const url = CFG.static ? 'data.json?t=' + Date.now() : '/api/jobs';
-    const d = await fetch(url, { cache: 'no-store' }).then((r) => r.json());
+    // no-cache: luôn hỏi lại server, nhưng nếu dữ liệu chưa đổi thì chỉ tốn 1 phản hồi 304
+    const r = await fetch(CFG.static ? 'data.json' : '/api/jobs', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
     Object.assign(state, { jobs: d.jobs, categories: d.categories, sources: d.sources, lastRefresh: d.lastRefresh, removed: d.removed || [] });
     renderStatic();
     render();
@@ -422,6 +439,11 @@
       headers: { ...ghHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ ref: CFG.branch || 'main' }),
     }).catch(() => null);
+    if (r && !r.ok && ![401, 403, 404].includes(r.status)) {
+      setBusy(false);
+      renderStatic();
+      return toast(`GitHub không chạy được lượt làm mới (HTTP ${r.status}). Thử lại sau, hoặc kiểm tra tab Actions của repo.`);
+    }
     if (!r || r.status === 401 || r.status === 403 || r.status === 404) {
       setBusy(false);
       if (r && r.status !== 404) ls.set('jf_gh_token', '');
@@ -442,9 +464,9 @@
         return;
       }
       const mins = (Date.now() - new Date(run.run_started_at || run.created_at)) / 60000;
-      $('#progressBar').style.width = Math.min(95, (mins / 9) * 100) + '%';
+      $('#progressBar').style.width = Math.min(95, (mins / 16) * 100) + '%';
       if (run.status !== 'completed') {
-        $('#refreshInfo').innerHTML = `GitHub đang thu thập việc làm... ${Math.floor(mins)} phút (thường mất 6–10 phút, bạn có thể đóng trang, lát quay lại). <a href="${esc(run.html_url)}" target="_blank" rel="noopener">Xem tiến trình</a>`;
+        $('#refreshInfo').innerHTML = `GitHub đang thu thập việc làm... ${Math.floor(mins)} phút (thường mất khoảng 15 phút, bạn có thể đóng trang, lát quay lại). <a href="${esc(run.html_url)}" target="_blank" rel="noopener">Xem tiến trình</a>`;
         return;
       }
       clearInterval(ghTimer);
@@ -458,7 +480,8 @@
       }
     };
     tick();
-    ghTimer = setInterval(tick, 15000);
+    // không có token: GitHub chỉ cho 60 lần gọi/giờ -> hỏi thưa hơn
+    ghTimer = setInterval(tick, ghToken() ? 15000 : 75000);
   }
 
   // Mở trang khi GitHub đang chạy (theo lịch hoặc vừa bấm trên máy khác) -> hiện tiến trình

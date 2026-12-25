@@ -60,7 +60,7 @@ Danh sách job đã loại bỏ nằm ở cuối trang: "Job đã loại bỏ g�
 Web luôn sống, mở ở đâu cũng được, không cần bật máy tính:
 
 - `.github/workflows/crawl.yml` tự thu thập khoảng **6h30, 11h30 và 17h30** giờ VN (GitHub thường chạy trễ thêm 10–60 phút). Kết quả lưu vào `data/jobs.json` trong repo, và web tĩnh được dựng ra rồi đăng lên GitHub Pages.
-- Nút **Làm mới** trên web gọi GitHub chạy workflow ngay, mất khoảng 6–10 phút. Lần đầu bấm, web sẽ hỏi một **fine-grained token**: chỉ cấp cho repo này, quyền *Actions: Read and write*. Token chỉ lưu trong trình duyệt của thiết bị đó.
+- Nút **Làm mới** trên web gọi GitHub chạy workflow ngay, mất khoảng 15 phút. Lần đầu bấm, web sẽ hỏi một **fine-grained token**: chỉ cấp cho repo này, quyền *Actions: Read and write*. Token chỉ lưu trong trình duyệt của thiết bị đó.
 - Muốn đổi giờ chạy thì sửa dòng `cron` trong workflow. Giờ ở đó là giờ UTC, tức giờ VN trừ 7.
 
 Thiết lập một lần:
@@ -68,7 +68,7 @@ Thiết lập một lần:
 2. Vào repo → **Settings → Pages → Source: GitHub Actions**.
 3. Vào **Actions → crawl → Run workflow** để chạy lần đầu. Web sẽ có ở `https://<tên-user>.github.io/<tên-repo>/`.
 
-Máy của GitHub đặt ở Mỹ, nên một số trang VN (vd TopCV) có thể chặn. Job của nguồn bị chặn vẫn được giữ nguyên. Ngoài ra, nếu repo không có hoạt động gì trong 60 ngày thì GitHub tự tắt lịch chạy. Khi đó vào tab Actions bật lại là được.
+Máy của GitHub đặt ở Mỹ, nên một số trang VN chặn (hiện tại: TopCV, ITviec, TopDev). Job của nguồn bị chặn được giữ thêm 5 ngày rồi loại bỏ, vì không xác minh được tin còn hay không. Ngoài ra, nếu repo không có hoạt động gì trong 60 ngày thì GitHub tự tắt lịch chạy. Khi đó vào tab Actions bật lại là được.
 
 ## Lưu ý
 

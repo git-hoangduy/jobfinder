@@ -33,7 +33,7 @@ async function list(keyword, { page = 1 } = {}) {
       logo: absolute(x.find('img').attr('data-src') || x.find('img').attr('src') || ''),
       url: href,
       salary: clean(x.find('.salary p, .salary').first().text()).replace(/^Lương:?\s*/i, '') || 'Cạnh tranh',
-      location: clean(x.find('.location li, .location').first().text()),
+      location: x.find('.location li').map((i, e) => clean($(e).text())).get().join(', ') || clean(x.find('.location').first().text()),
       tags: [],
       postedAt: null,
       updatedAt: updated ? parseWhen(updated[1]) : null,

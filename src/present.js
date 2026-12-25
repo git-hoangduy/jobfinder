@@ -97,6 +97,12 @@ function dedupe(list) {
   return [...map.values()];
 }
 
+// Mỗi job chỉ hiện 1 lần trong "đã loại bỏ"; job đã quay lại danh sách thì không hiện
+function uniqueRemoved(db) {
+  const ids = new Set();
+  return (db.removed || []).filter((r) => !db.jobs[r.id] && !ids.has(r.id) && ids.add(r.id)).slice(0, 100);
+}
+
 // withDetail: nhúng luôn mô tả vào từng job (dùng cho bản web tĩnh, không có server)
 function buildPayload(db, { withDetail = false } = {}) {
   const now = new Date();
@@ -108,7 +114,7 @@ function buildPayload(db, { withDetail = false } = {}) {
   return {
     jobs,
     lastRefresh: db.lastRefresh,
-    removed: (db.removed || []).slice(0, 100),
+    removed: uniqueRemoved(db),
     categories: CATEGORIES.map(({ id, name, color, entry, web }) => ({ id, name, color, entry, web: !!web })),
     sources: SOURCES,
   };

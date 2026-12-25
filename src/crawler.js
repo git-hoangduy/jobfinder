@@ -14,6 +14,8 @@ const sources = {
 };
 
 const STALE_DAYS = 5;
+const GONE_DAYS = 14; // job đã xác nhận đóng/hết hạn: không thêm lại trong bấy nhiêu ngày
+const MAX_DETAIL_TRIES = 3; // trang chi tiết trả về không có mô tả -> thử lại tối đa bấy nhiêu lượt
 const MAX_TRANSLATE = 40; // số job dịch tối đa mỗi lượt
 const { isEnglish, translateJob } = require('./translate');
 const status = { running: false, phase: '', done: 0, total: 0, message: 'Chưa chạy', errors: [] };
@@ -69,7 +71,12 @@ async function paged(src, kw) {
   const ids = new Set();
   let pageSize = 0;
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const r = await sources[src].list(kw, { page });
+    let r;
+    try {
+      r = await sources[src].list(kw, { page });
+    } catch (e) {
+      throw Object.assign(e, { partial: all }); // giữ lại các trang đã đọc được
+    }
     const fresh = r.filter((j) => !ids.has(j.sourceId));
     fresh.forEach((j) => ids.add(j.sourceId));
     all.push(...fresh);
@@ -126,6 +133,10 @@ async function refresh({ includeLazy = false, translate = true } = {}) {
             got += r.length;
             failStreak = 0;
           } catch (e) {
+            if (e.partial?.length) {
+              raw.push(...e.partial);
+              got += e.partial.length;
+            }
             failStreak++;
             // không kết nối được (mạng chặn / timeout) -> bỏ qua nguồn ngay, không chờ thêm
             if (/timeout|aborted|Không kết nối|ECONN|ENOTFOUND|fetch failed/i.test(e.message)) failStreak = 3;
@@ -147,6 +158,9 @@ async function refresh({ includeLazy = false, translate = true } = {}) {
     );
 
     // 2) Phân loại + lọc địa điểm + gộp vào kho
+    // Tin đã đóng/hết hạn đôi khi vẫn nằm trong danh sách tìm kiếm -> nhớ lại để không thêm rồi xoá mỗi lượt
+    const gone = (db.gone = db.gone || {});
+    for (const [id, at] of Object.entries(gone)) if (new Date(now) - new Date(at) > GONE_DAYS * 864e5) delete gone[id];
     const seen = new Set();
     let kept = 0;
     for (const j of raw) {
@@ -155,6 +169,10 @@ async function refresh({ includeLazy = false, translate = true } = {}) {
       j.workModeNorm = workModeOf(j);
       if (!locationOk(j, cats)) continue;
       const id = j.source + ':' + j.sourceId;
+      if (gone[id] && !db.jobs[id]) {
+        if (!(j.updatedAt > gone[id])) continue;
+        delete gone[id]; // nhà tuyển dụng đã làm mới tin sau khi đóng -> nhận lại
+      }
       if (seen.has(id)) {
         // cùng job xuất hiện ở nhiều từ khóa -> gộp nhóm
         db.jobs[id].categories = [...new Set([...db.jobs[id].categories, ...cats])];
@@ -176,13 +194,14 @@ async function refresh({ includeLazy = false, translate = true } = {}) {
       else if (j.deadline && new Date(j.deadline) < nowD) reason = 'Đã quá hạn nộp hồ sơ';
       if (reason) {
         removed.push({ id, title: j.title, company: j.company, source: j.source, reason, at: now });
+        if (seen.has(id)) gone[id] = now; // quá hạn nhưng trang nguồn vẫn liệt kê
         delete db.jobs[id];
       }
     }
     store.save(db);
 
     // 4) Lấy chi tiết (mô tả + hạn nộp) cho job mới / chưa có chi tiết
-    const need = Object.values(db.jobs).filter((j) => j.needDetail && (includeLazy || !j.lazyDetail) && !j.detailAt);
+    const need = Object.values(db.jobs).filter((j) => j.needDetail && (includeLazy || !j.lazyDetail) && (!j.detailAt || (!j.description && (j.detailTries || 0) < MAX_DETAIL_TRIES)));
     Object.assign(status, { phase: 'detail', done: 0, total: need.length, message: `Đang lấy chi tiết ${need.length} việc làm mới...` });
     let sinceSave = 0;
     const detailFails = {}; // nguồn bị chặn/giới hạn liên tiếp -> ngừng lấy chi tiết nguồn đó trong lượt này
@@ -257,6 +276,7 @@ function applyDetail(db, id, d, removedList, now = new Date().toISOString()) {
   if (!j) return null;
   if (d.gone) {
     removedList.push({ id, title: j.title, company: j.company, source: j.source, reason: d.reason, at: now });
+    (db.gone = db.gone || {})[id] = now;
     delete db.jobs[id];
     return { gone: true, reason: d.reason };
   }
@@ -274,6 +294,7 @@ function applyDetail(db, id, d, removedList, now = new Date().toISOString()) {
   if (d.level && !j.level) j.level = d.level;
   if (d.workMode === 'Remote') j.workModeNorm = 'remote';
   j.detailAt = new Date().toISOString();
+  if (!j.description) j.detailTries = (j.detailTries || 0) + 1;
   delete j.detailError;
   return j;
 }

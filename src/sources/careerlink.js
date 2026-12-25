@@ -1,6 +1,13 @@
 const cheerio = require('cheerio');
 const { http, slugify, clean, parseWhen } = require('../util');
 
+// Tiêu đề, bỏ nhãn "Tuyển gấp" / "Mới" / "Hấp dẫn" nằm chung thẻ
+function titleOf(x, a) {
+  const name = x.find('[class*="__name"]').first().clone();
+  name.find('[class*="__badge"]').remove();
+  return clean(name.text() || a.attr('title') || a.text());
+}
+
 // CareerLink tìm toàn quốc -> lọc địa điểm ở bước sau
 async function list(keyword, { page = 1 } = {}) {
   const url = `https://www.careerlink.vn/viec-lam/k/${slugify(keyword)}${page > 1 ? '?page=' + page : ''}`;
@@ -18,7 +25,7 @@ async function list(keyword, { page = 1 } = {}) {
     jobs.push({
       source: 'careerlink',
       sourceId: idm[1],
-      title: clean(x.find('[class*="__name"]').first().text() || a.attr('title') || a.text()),
+      title: titleOf(x, a),
       company: clean(x.find('a[class*="__company"]').first().text()),
       logo: x.find('img').attr('src') || '',
       url: href.split('?')[0],

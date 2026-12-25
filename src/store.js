@@ -7,7 +7,9 @@ const FILE = path.join(DIR, 'jobs.json');
 function load() {
   try {
     return JSON.parse(fs.readFileSync(FILE, 'utf8'));
-  } catch {
+  } catch (e) {
+    // Chỉ coi là "chưa có dữ liệu" khi file không tồn tại; file hỏng thì báo lỗi để không ghi đè mất dữ liệu cũ
+    if (e.code !== 'ENOENT') throw e;
     return { jobs: {}, lastRefresh: null, removed: [] };
   }
 }
